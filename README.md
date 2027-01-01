@@ -16,7 +16,7 @@ Key Features
 System Architecture
 
 The design is partitioned into four hierarchical modules to separate control state transitions, variable-length string scheduling, and serial bit framing:
-<img width="2580" height="1392" alt="image" src="https://github.com/user-attachments/assets/bec5591d-d820-4df4-a64f-95e5fc1c14ba" />
+<img width="1226" height="766" alt="image" src="https://github.com/user-attachments/assets/a4b821f1-1b19-414d-9cf0-2735c92735b1" />
 
 
 Module Breakdown
