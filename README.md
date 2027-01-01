@@ -32,5 +32,9 @@ Module Breakdown
 4. uart_tx_core: Parameterized 8N1 UART transmitter framing each byte with 1 active-low Start bit, 8 LSB-first data bits, and 1 active-high Stop bit.
 
 
+Verification & Simulation Results:
+
+A self-checking Verilog testbench (security_access_controller_tb) drives synchronous stimulus on negedge clk (preventing setup/hold race conditions) with CLKS_PER_BIT = 10 for accelerated waveform inspection across five scenarios:
+<img width="1542" height="834" alt="image" src="https://github.com/user-attachments/assets/fb6378b8-3db1-4883-baea-25f2a4ad2ec3" />
 
 
