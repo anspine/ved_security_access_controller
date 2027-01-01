@@ -1,0 +1,186 @@
+`timescale 1ns / 1ps
+
+module uart_message_controller #(
+    parameter integer CLKS_PER_BIT = 10416
+)(
+    input  wire       clk,
+    input  wire       reset,
+    input  wire       msg_start,
+    input  wire [1:0] msg_code,
+    output reg        msg_done,
+    output wire       uart_tx
+);
+
+    localparam [1:0]
+        MSG_GRANTED = 2'd0,
+        MSG_DENIED  = 2'd1,
+        MSG_LOCKED  = 2'd2;
+
+    localparam [1:0]
+        M_IDLE      = 2'd0,
+        M_SEND      = 2'd1,
+        M_WAIT_HIGH = 2'd2,
+        M_WAIT_LOW  = 2'd3;
+
+    reg [1:0] m_state;
+    reg [1:0] active_msg;
+    reg [4:0] char_idx;
+    reg [4:0] msg_length;
+
+    reg       tx_start;
+    reg [7:0] tx_byte;
+    wire      tx_busy;
+
+    // ASCII character selection
+    function [7:0] get_char;
+        input [1:0] message;
+        input [4:0] idx;
+        begin
+            case (message)
+                MSG_GRANTED: begin
+                    case (idx)
+                        0: get_char = "A";
+                        1: get_char = "C";
+                        2: get_char = "C";
+                        3: get_char = "E";
+                        4: get_char = "S";
+                        5: get_char = "S";
+                        6: get_char = " ";
+                        7: get_char = "G";
+                        8: get_char = "R";
+                        9: get_char = "A";
+                        10: get_char = "N";
+                        11: get_char = "T";
+                        12: get_char = "E";
+                        13: get_char = "D";
+                        14: get_char = 8'h0D;
+                        15: get_char = 8'h0A;
+                        default: get_char = 8'h00;
+                    endcase
+                end
+
+                MSG_DENIED: begin
+                    case (idx)
+                        0: get_char = "A";
+                        1: get_char = "C";
+                        2: get_char = "C";
+                        3: get_char = "E";
+                        4: get_char = "S";
+                        5: get_char = "S";
+                        6: get_char = " ";
+                        7: get_char = "D";
+                        8: get_char = "E";
+                        9: get_char = "N";
+                        10: get_char = "I";
+                        11: get_char = "E";
+                        12: get_char = "D";
+                        13: get_char = 8'h0D;
+                        14: get_char = 8'h0A;
+                        default: get_char = 8'h00;
+                    endcase
+                end
+
+                MSG_LOCKED: begin
+                    case (idx)
+                        0: get_char = "S";
+                        1: get_char = "Y";
+                        2: get_char = "S";
+                        3: get_char = "T";
+                        4: get_char = "E";
+                        5: get_char = "M";
+                        6: get_char = " ";
+                        7: get_char = "L";
+                        8: get_char = "O";
+                        9: get_char = "C";
+                        10: get_char = "K";
+                        11: get_char = "E";
+                        12: get_char = "D";
+                        13: get_char = 8'h0D;
+                        14: get_char = 8'h0A;
+                        default: get_char = 8'h00;
+                    endcase
+                end
+
+                default: get_char = 8'h00;
+            endcase
+        end
+    endfunction
+
+    // Select message length
+    function [4:0] get_length;
+        input [1:0] message;
+        begin
+            case (message)
+                MSG_GRANTED: get_length = 5'd16;
+                MSG_DENIED:  get_length = 5'd15;
+                MSG_LOCKED:  get_length = 5'd15;
+                default:     get_length = 5'd0;
+            endcase
+        end
+    endfunction
+
+    always @(posedge clk) begin
+        if (reset) begin
+            m_state    <= M_IDLE;
+            char_idx   <= 5'd0;
+            active_msg <= MSG_GRANTED;
+            msg_length <= 5'd0;
+            tx_start   <= 1'b0;
+            tx_byte    <= 8'd0;
+            msg_done   <= 1'b0;
+        end else begin
+            tx_start <= 1'b0;
+            msg_done <= 1'b0;
+
+            case (m_state)
+                M_IDLE: begin
+                    if (msg_start) begin
+                        active_msg <= msg_code;
+                        msg_length <= get_length(msg_code);
+                        char_idx   <= 5'd0;
+                        m_state    <= M_SEND;
+                    end
+                end
+
+                M_SEND: begin
+                    if (char_idx < msg_length) begin
+                        tx_byte  <= get_char(active_msg, char_idx);
+                        tx_start <= 1'b1;
+                        m_state  <= M_WAIT_HIGH;
+                    end else begin
+                        // Assert msg_done AND return directly to M_IDLE so back-to-back msg_start is never missed!
+                        msg_done <= 1'b1;
+                        m_state  <= M_IDLE;
+                    end
+                end
+
+                M_WAIT_HIGH: begin
+                    if (tx_busy) begin
+                        m_state <= M_WAIT_LOW;
+                    end
+                end
+
+                M_WAIT_LOW: begin
+                    if (!tx_busy) begin
+                        char_idx <= char_idx + 1'b1;
+                        m_state  <= M_SEND;
+                    end
+                end
+
+                default: m_state <= M_IDLE;
+            endcase
+        end
+    end
+
+    uart_tx_core #(
+        .CLKS_PER_BIT(CLKS_PER_BIT)
+    ) uart_instance (
+        .clk       (clk),
+        .reset     (reset),
+        .tx_start  (tx_start),
+        .tx_byte   (tx_byte),
+        .tx_serial (uart_tx),
+        .tx_busy   (tx_busy)
+    );
+
+endmodule
