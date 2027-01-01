@@ -1,0 +1,151 @@
+
+
+module security_fsm #( parameter [15:0] PREDEFINED_PIN = 16'h1234 )
+(
+    input  wire       clk,
+    input  wire       hard_reset,
+    input  wire       digit_valid,
+    input  wire [3:0] digit_in,
+    input  wire       msg_done,
+
+    output reg        access_granted,
+    output reg        access_denied,
+    output reg        system_locked,
+
+    output reg        msg_start,
+    output reg  [1:0] msg_code
+);
+    
+    localparam [3:0]
+        S_IDLE     = 4'b0000,
+        S_D1       = 4'b0001,
+        S_D2       = 4'b0010,
+        S_D3       = 4'b0011,
+        S_CHECK    = 4'b0100,
+        S_GRANTED  = 4'b0101,
+        S_DENIED   = 4'b0110,
+        S_LOCK_MSG = 4'b0111,
+        S_LOCKED   = 4'b1000;
+    
+    localparam [1:0]
+        MSG_GRANTED = 2'b00,
+        MSG_DENIED  = 2'b01,
+        MSG_LOCKED  = 2'b10;
+    
+    reg [3:0]  state;
+    reg [15:0] entered_pin;
+    reg [1:0]  wrong_attempts;
+    reg        lock_after_denied;
+
+    always @(posedge clk) begin
+        if (hard_reset) begin
+            state             <= S_IDLE;
+            entered_pin       <= 16'd0;
+            wrong_attempts    <= 2'd0;
+            access_granted    <= 1'b0;
+            access_denied     <= 1'b0;
+            system_locked     <= 1'b0;
+            msg_start         <= 1'b0;
+            msg_code          <= 2'd0;
+            lock_after_denied <= 1'b0;
+        end else begin 
+            msg_start <= 1'b0;
+            
+            case (state)
+                S_IDLE: begin
+                    access_granted <= 1'b0;
+                    access_denied  <= 1'b0;
+                    if (digit_valid) begin
+                        entered_pin[15:12] <= digit_in;
+                        state              <= S_D1;
+                    end
+                end
+                
+                S_D1: begin
+                    if (digit_valid) begin
+                        entered_pin[11:8] <= digit_in;
+                        state             <= S_D2;
+                    end
+                end
+                
+                S_D2: begin
+                    if (digit_valid) begin
+                        entered_pin[7:4] <= digit_in;
+                        state            <= S_D3;
+                    end
+                end
+                 
+                S_D3: begin
+                    if (digit_valid) begin
+                        entered_pin[3:0] <= digit_in;
+                        state            <= S_CHECK;
+                    end
+                end
+                  
+                S_CHECK: begin
+                    if (entered_pin == PREDEFINED_PIN) begin
+                        wrong_attempts    <= 2'd0;
+                        access_granted    <= 1'b1;
+                        access_denied     <= 1'b0;
+                        msg_code          <= MSG_GRANTED;
+                        msg_start         <= 1'b1;
+                        lock_after_denied <= 1'b0;
+                        state             <= S_GRANTED;
+                    end else begin
+                        access_granted <= 1'b0;
+                        access_denied  <= 1'b1;
+
+                        // FIXED: Lock immediately on the 3rd wrong attempt (0, 1, then 2 -> lock)
+                        if (wrong_attempts == 2'd2) begin
+                            wrong_attempts    <= 2'd3;
+                            system_locked     <= 1'b1;
+                            lock_after_denied <= 1'b1;
+                        end else begin
+                            wrong_attempts    <= wrong_attempts + 1'b1;
+                            lock_after_denied <= 1'b0;
+                        end
+
+                        msg_code  <= MSG_DENIED;
+                        msg_start <= 1'b1;
+                        state     <= S_DENIED;
+                    end
+                end
+                    
+                S_GRANTED: begin
+                    if (msg_done) begin
+                        state <= S_IDLE;
+                    end
+                end
+                     
+                S_DENIED: begin
+                    if (msg_done) begin
+                        if (lock_after_denied) begin
+                            msg_code  <= MSG_LOCKED;
+                            msg_start <= 1'b1;
+                            state     <= S_LOCK_MSG;
+                        end else begin
+                            state <= S_IDLE;
+                        end
+                    end
+                end
+
+                S_LOCK_MSG: begin
+                    if (msg_done) begin
+                        state <= S_LOCKED;
+                    end
+                end
+
+                S_LOCKED: begin
+                    system_locked  <= 1'b1;
+                    access_granted <= 1'b0;
+                    state          <= S_LOCKED;
+                end
+
+                default: begin
+                    state <= S_IDLE;
+                end
+            endcase
+        end
+    end
+
+endmodule
