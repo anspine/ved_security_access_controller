@@ -1,0 +1,57 @@
+module security_access_controller #(
+    parameter [15:0] PREDEFINED_PIN = 16'h1234,
+    parameter integer CLKS_PER_BIT = 10416
+)(
+    input wire clk,
+    input wire hard_reset,
+
+    input wire digit_valid,
+    input wire [3:0] digit_in,
+
+    output wire access_granted,
+    output wire access_denied,
+    output wire system_locked,
+
+    output wire uart_tx
+);
+
+    wire msg_start;
+    wire [1:0] msg_code;
+    wire msg_done;
+
+    // Security FSM
+    security_fsm #(
+        .PREDEFINED_PIN(PREDEFINED_PIN)
+    ) security_controller (
+        .clk(clk),
+        .hard_reset(hard_reset),
+
+        .digit_valid(digit_valid),
+        .digit_in(digit_in),
+
+        .msg_done(msg_done),
+
+        .access_granted(access_granted),
+        .access_denied(access_denied),
+        .system_locked(system_locked),
+
+        .msg_start(msg_start),
+        .msg_code(msg_code)
+    );
+
+    // UART message controller
+    uart_message_controller #(
+        .CLKS_PER_BIT(CLKS_PER_BIT)
+    ) message_controller (
+        .clk(clk),
+        .reset(hard_reset),
+
+        .msg_start(msg_start),
+        .msg_code(msg_code),
+
+        .msg_done(msg_done),
+
+        .uart_tx(uart_tx)
+    );
+
+endmodule
