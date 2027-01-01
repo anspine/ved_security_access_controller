@@ -1,0 +1,126 @@
+`timescale 1ns / 1ps
+
+module security_access_controller_tb;
+    reg [3:0] digit_in;
+    reg       clk;
+    reg       hard_reset;
+    reg       digit_valid;
+
+    wire      access_granted;
+    wire      access_denied;
+    wire      system_locked;
+    wire      uart_tx;
+
+    security_access_controller #(
+        .PREDEFINED_PIN(16'h1234),
+        .CLKS_PER_BIT(10)
+    ) DUT (
+        .clk            (clk),
+        .hard_reset     (hard_reset),
+        .digit_valid    (digit_valid),
+        .digit_in       (digit_in),
+        .access_granted (access_granted),
+        .access_denied  (access_denied),
+        .system_locked  (system_locked),
+        .uart_tx        (uart_tx)
+    );
+
+    // 100 MHz clock (10 ns period)
+    initial begin
+        clk = 0;
+        forever #5 clk = ~clk;
+    end
+
+    task send_digit;
+        input [3:0] digit;
+        begin
+            @(negedge clk);
+            digit_in    = digit;
+            digit_valid = 1;
+            @(negedge clk);
+            digit_valid = 0;
+        end
+    endtask
+
+    task enter_pin;
+        input [15:0] pin;
+        begin
+            send_digit(pin[15:12]);
+            send_digit(pin[11:8]);
+            send_digit(pin[7:4]);
+            send_digit(pin[3:0]);
+            repeat(3) @(negedge clk);
+        end
+    endtask
+
+    initial begin
+        hard_reset  = 1;
+        digit_valid = 0;
+        digit_in    = 0;
+
+        $display("--------------------------------");
+        $display("SECURITY ACCESS CONTROLLER TEST");
+        $display("--------------------------------");
+
+        repeat(5) @(negedge clk);
+        hard_reset = 0;
+        repeat(2) @(negedge clk);
+
+        // TEST 1: ACCESS GRANTED (PIN = 1234)
+        $display("\nTEST 1: Entering correct PIN (1234)");
+        enter_pin(16'h1234);
+        if (access_granted == 1)
+            $display("PASS: ACCESS GRANTED");
+        else
+            $display("FAIL: access_granted did not assert!");
+        repeat(1800) @(negedge clk); // Full 1,632+ cycles for 16-byte UART message
+
+        // TEST 2: 3 WRONG ATTEMPTS -> SYSTEM LOCKED
+        $display("\nTEST 2: Entering 3 consecutive wrong PINs");
+
+        enter_pin(16'h5678); // Wrong Attempt 1
+        if (access_denied == 1) $display("Attempt 1: ACCESS DENIED");
+        repeat(1700) @(negedge clk); // Full 1,530+ cycles for 15-byte UART message
+
+        enter_pin(16'h9999); // Wrong Attempt 2
+        if (access_denied == 1) $display("Attempt 2: ACCESS DENIED");
+        repeat(1700) @(negedge clk);
+
+        enter_pin(16'h0000); // Wrong Attempt 3 -> Locks system!
+        if (system_locked == 1) $display("Attempt 3: SYSTEM LOCKED!");
+        repeat(3400) @(negedge clk); // Full 3,060+ cycles for BOTH "ACCESS DENIED" + "SYSTEM LOCKED"
+
+        // TEST 3: VALID PIN IGNORED WHILE LOCKED
+        $display("\nTEST 3: Entering valid PIN (1234) while locked");
+        enter_pin(16'h1234);
+        if (system_locked == 1 && access_granted == 0)
+            $display("PASS: System remained locked and ignored valid PIN");
+        else
+            $display("FAIL: System unlocked without reset!");
+
+        // TEST 4: HARD RESET
+        $display("\nTEST 4: Applying hard reset");
+        hard_reset = 1;
+        repeat(5) @(negedge clk);
+        hard_reset = 0;
+        repeat(3) @(negedge clk);
+
+        if (access_granted == 0 && access_denied == 0 && system_locked == 0)
+            $display("PASS: System status cleared after reset");
+        else
+            $display("FAIL: System did not reset correctly");
+
+        // TEST 5: VALID PIN AFTER RESET
+        $display("\nTEST 5: Correct PIN after reset");
+        enter_pin(16'h1234);
+        if (access_granted == 1)
+            $display("PASS: ACCESS GRANTED after reset");
+        repeat(1800) @(negedge clk);
+
+        $display("\n--------------------------------");
+        $display("ALL TESTS COMPLETED");
+        $display("--------------------------------");
+        $finish;
+    end
+
+endmodule
